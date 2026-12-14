@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+finaliser.bat
+finalisation_log.txt
+pousser_github.bat
+push_log.txt

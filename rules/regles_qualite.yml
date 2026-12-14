@@ -1,0 +1,198 @@
+# TD1 - Règles de qualité VéloCité (BDOE647)
+# Chaque règle = une requête SQL qui renvoie UN nombre : le nombre de lignes en anomalie (0 = OK).
+#
+# Champs obligatoires :
+#   id          identifiant unique, en MAJUSCULES (ex. CLI_EMAIL_INVALIDE)
+#   table       table contrôlée
+#   dimension   complétude | unicité | validité | cohérence | intégrité | conformité
+#   severite    bloquant | majeur | mineur
+#   description phrase compréhensible par un non-technicien
+#   sql         requête qui renvoie un seul nombre
+#
+# Deux règles d'exemple sont fournies. À vous d'écrire les suivantes (au moins 6).
+regles:
+  - id: CLI_NOM_MANQUANT
+    table: clients
+    dimension: complétude
+    severite: bloquant  # relevée de majeur à bloquant : nom NOT NULL dans la cible
+    description: Nom du client absent (NULL ou vide)
+    sql: SELECT COUNT(*) FROM clients WHERE nom IS NULL OR TRIM(nom) = ''
+
+  - id: LOC_CLIENT_ORPHELIN
+    table: locations
+    dimension: intégrité
+    severite: bloquant
+    description: Location rattachée à un client inexistant
+    sql: >-
+      SELECT COUNT(*) FROM locations l
+      LEFT JOIN clients c ON c.id_client = l.id_client
+      WHERE c.id_client IS NULL
+
+  # --- Vos règles ci-dessous ---
+
+  # ---------- clients ----------
+  - id: CLI_PRENOM_MANQUANT
+    table: clients
+    dimension: complétude
+    severite: bloquant
+    description: Prénom du client absent (NULL ou vide), refusé par la cible (CHECK prenom non vide)
+    sql: SELECT COUNT(*) FROM clients WHERE prenom IS NULL OR TRIM(prenom) = ''
+
+  - id: CLI_EMAIL_DOUBLON
+    table: clients
+    dimension: unicité
+    severite: bloquant
+    description: Même adresse email utilisée par plusieurs clients (sans tenir compte des majuscules ni des espaces)
+    sql: >-
+      SELECT COUNT(*) FROM (
+        SELECT LOWER(TRIM(email)) FROM clients
+        WHERE email IS NOT NULL AND TRIM(email) <> ''
+        GROUP BY LOWER(TRIM(email)) HAVING COUNT(*) > 1
+      ) d
+
+  - id: CLI_EMAIL_INVALIDE
+    table: clients
+    dimension: validité
+    severite: majeur
+    description: Email sans structure minimale x@y.z (le client ne peut pas être contacté)
+    sql: SELECT COUNT(*) FROM clients WHERE TRIM(email) NOT LIKE '%_@_%._%'
+
+  - id: CLI_EMAIL_ESPACES
+    table: clients
+    dimension: conformité
+    severite: mineur
+    description: Email avec des espaces parasites avant ou après l'adresse
+    sql: SELECT COUNT(*) FROM clients WHERE LENGTH(email) <> LENGTH(TRIM(email))
+
+  - id: CLI_TEL_FORMAT
+    table: clients
+    dimension: conformité
+    severite: bloquant
+    description: Téléphone qui n'est pas sur 10 caractères commençant par 0 (+33, espaces...)
+    sql: >-
+      SELECT COUNT(*) FROM clients
+      WHERE telephone IS NOT NULL
+        AND (LENGTH(telephone) <> 10 OR telephone NOT LIKE '0%')
+
+  - id: CLI_DATE_INSCRIPTION_FORMAT
+    table: clients
+    dimension: conformité
+    severite: bloquant
+    description: Date d'inscription absente ou pas au format AAAA-MM-JJ (JJ/MM/AAAA, AAAAMMJJ...)
+    sql: >-
+      SELECT COUNT(*) FROM clients
+      WHERE date_inscription IS NULL OR date_inscription NOT LIKE '____-__-__'
+
+  - id: CLI_NAISSANCE_INVRAISEMBLABLE
+    table: clients
+    dimension: validité
+    severite: bloquant
+    description: Date de naissance avant 1900 ou après 2010 (client trop âgé, pas né ou moins de 16 ans)
+    sql: >-
+      SELECT COUNT(*) FROM clients
+      WHERE date_naissance < '1900-01-01' OR date_naissance > '2010-12-31'
+
+  - id: CLI_INSCRIPTION_AVANT_NAISSANCE
+    table: clients
+    dimension: cohérence
+    severite: majeur
+    description: Client inscrit avant sa date de naissance (dates au format AAAA-MM-JJ uniquement)
+    sql: >-
+      SELECT COUNT(*) FROM clients
+      WHERE date_inscription LIKE '____-__-__'
+        AND date_naissance LIKE '____-__-__'
+        AND date_inscription < date_naissance
+
+  - id: CLI_ENCODAGE_CASSE
+    table: clients
+    dimension: conformité
+    severite: mineur
+    description: Nom ou prénom mal encodé (ex. "Ã©" au lieu de "é")
+    sql: SELECT COUNT(*) FROM clients WHERE nom LIKE '%Ã%' OR prenom LIKE '%Ã%'
+
+  - id: CLI_AGENCE_ORPHELIN
+    table: clients
+    dimension: intégrité
+    severite: bloquant
+    description: Client rattaché à une agence qui n'existe pas
+    sql: >-
+      SELECT COUNT(*) FROM clients c
+      LEFT JOIN agences a ON a.id_agence = c.id_agence
+      WHERE a.id_agence IS NULL
+
+  # ---------- ajoutées après la partie 3 (cas aux limites non détectés) ----------
+  - id: CLI_EMAIL_MANQUANT
+    table: clients
+    dimension: complétude
+    severite: bloquant
+    description: Email du client absent (NULL ou vide), obligatoire dans la cible
+    sql: SELECT COUNT(*) FROM clients WHERE email IS NULL OR TRIM(email) = ''
+
+  - id: CLI_INSCRIPTION_FUTURE
+    table: clients
+    dimension: validité
+    severite: majeur
+    description: Date d'inscription dans le futur (format AAAA-MM-JJ uniquement)
+    sql: >-
+      SELECT COUNT(*) FROM clients
+      WHERE date_inscription LIKE '____-__-__' AND date_inscription > CURRENT_DATE
+
+  # ---------- velos ----------
+  - id: VEL_TYPE_HORS_REFERENTIEL
+    table: velos
+    dimension: conformité
+    severite: bloquant
+    description: Type de vélo hors référentiel (autorisés classique, electrique, cargo)
+    sql: >-
+      SELECT COUNT(*) FROM velos
+      WHERE type_velo IS NULL OR type_velo NOT IN ('classique', 'electrique', 'cargo')
+
+  - id: VEL_NUMERO_SERIE_DOUBLON
+    table: velos
+    dimension: unicité
+    severite: bloquant
+    description: Même numéro de série attribué à plusieurs vélos
+    sql: >-
+      SELECT COUNT(*) FROM (
+        SELECT numero_serie FROM velos
+        GROUP BY numero_serie HAVING COUNT(*) > 1
+      ) d
+
+  # ---------- locations ----------
+  - id: LOC_VELO_ORPHELIN
+    table: locations
+    dimension: intégrité
+    severite: bloquant
+    description: Location d'un vélo qui n'existe pas
+    sql: >-
+      SELECT COUNT(*) FROM locations l
+      LEFT JOIN velos v ON v.id_velo = l.id_velo
+      WHERE v.id_velo IS NULL
+
+  - id: LOC_FIN_AVANT_DEBUT
+    table: locations
+    dimension: cohérence
+    severite: bloquant
+    description: Location qui se termine avant d'avoir commencé
+    sql: SELECT COUNT(*) FROM locations WHERE date_fin IS NOT NULL AND date_fin < date_debut
+
+  - id: LOC_MONTANT_NEGATIF
+    table: locations
+    dimension: validité
+    severite: bloquant
+    description: Montant de location négatif (refusé par la cible, CHECK montant >= 0)
+    sql: SELECT COUNT(*) FROM locations WHERE montant < 0
+
+  - id: LOC_MONTANT_ABERRANT
+    table: locations
+    dimension: validité
+    severite: majeur
+    description: Montant de location supérieur à 500 € (erreur de saisie probable)
+    sql: SELECT COUNT(*) FROM locations WHERE montant > 500
+
+  - id: LOC_TERMINEE_SANS_MONTANT
+    table: locations
+    dimension: complétude
+    severite: bloquant
+    description: Location terminée (date de fin renseignée) mais sans montant facturé
+    sql: SELECT COUNT(*) FROM locations WHERE date_fin IS NOT NULL AND montant IS NULL
